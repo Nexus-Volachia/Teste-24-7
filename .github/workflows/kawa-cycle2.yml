@@ -1,0 +1,322 @@
+name: Kawa Cycle 2
+
+on:
+  workflow_run:
+    workflows: ["Kawa 24h Runner"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+jobs:
+  reset:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Reset reprocess queue
+        run: |
+          printf '[]\n' > state/reprocess_done.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/reprocess_done.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: reset reprocess queue for cycle 2 [skip ci]"
+            git pull --rebase origin main || true
+            git push origin HEAD:main
+          fi
+
+  slot1:
+    needs: reset
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: &cycle2_env
+      RUN_SECONDS: "17280"
+      MAX_SESSIONS: "4"
+      COMMENTS_DISABLED: "1"
+      KAWA_STATE_DIR: "${{ github.workspace }}/state"
+      KAWA_COOKIE: ${{ secrets.KAWA_COOKIE }}
+      KAWA_EMAIL: ${{ secrets.KAWA_EMAIL }}
+      KAWA_SENHA: ${{ secrets.KAWA_SENHA }}
+      KAWA_PIN: ${{ secrets.KAWA_PIN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 1
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 1
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot1
+          path: state
+          if-no-files-found: ignore
+
+  slot2:
+    needs: slot1
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 2
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 2
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot2
+          path: state
+          if-no-files-found: ignore
+
+  slot3:
+    needs: slot2
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 3
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 3
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot3
+          path: state
+          if-no-files-found: ignore
+
+  slot4:
+    needs: slot3
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 4
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 4
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot4
+          path: state
+          if-no-files-found: ignore
+
+  slot5:
+    needs: slot4
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 5
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 5
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot5
+          path: state
+          if-no-files-found: ignore
+
+  slot6:
+    needs: slot5
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 6
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 6
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot6
+          path: state
+          if-no-files-found: ignore
+
+  slot7:
+    needs: slot6
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 7
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 7
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot7
+          path: state
+          if-no-files-found: ignore
+
+  slot8:
+    needs: slot7
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 8
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 8
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot8
+          path: state
+          if-no-files-found: ignore
+
+  slot9:
+    needs: slot8
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 9
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 9
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot9
+          path: state
+          if-no-files-found: ignore
+
+  slot10:
+    needs: slot9
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 10
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 10
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot10
+          path: state
+          if-no-files-found: ignore
+
+  slot11:
+    needs: slot10
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: *cycle2_env
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run orchestrator cycle 2 slot 11
+        run: node orchestrator.mjs
+      - name: Persist runner state
+        if: always()
+        run: bash .github/persist_counter.sh
+      - name: Upload state cycle 2 slot 11
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cycle2-state-slot11
+          path: state
+          if-no-files-found: ignore

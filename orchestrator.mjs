@@ -66,6 +66,10 @@ async function hasCommentOnServer(epId) {
 // account on the server. Text: `Estou Aqui Novamente #1 @m:ss` (no parentheses).
 async function postEpComment(sess, whenLabel) {
   const epId = sess.ep.id;
+  if (COMMENTS_DISABLED) {
+    log(`COMMENT DISABLED ${sess.ep.obra}#${sess.ep.numero} (${whenLabel})`);
+    return false;
+  }
   if (commentedEps.has(epId)) {
     log(`COMMENT SKIP ${sess.ep.obra}#${sess.ep.numero} (${whenLabel}) already commented (local)`);
     return false;
@@ -93,6 +97,7 @@ async function postEpComment(sess, whenLabel) {
 const RUN_SECONDS = Number(process.env.RUN_SECONDS || 8 * 3600);
 const MAX_SESSIONS = Number(process.env.MAX_SESSIONS || 4);
 const PROFILE_PIN = (process.env.KAWA_PIN || '').trim();
+const COMMENTS_DISABLED = process.env.COMMENTS_DISABLED === '1';
 const START = Date.now();
 const END_AT = START + RUN_SECONDS * 1000;
 const ME = '1a3e53cc-9595-40a8-b1ad-9a234981536e';
