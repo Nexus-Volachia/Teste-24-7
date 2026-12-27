@@ -1,0 +1,33 @@
+name: Kawa Defender
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kawa-defender
+  cancel-in-progress: false
+
+jobs:
+  defend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KAWA_COOKIE: ${{ secrets.KAWA_COOKIE }}
+      KAWA_EMAIL: ${{ secrets.KAWA_EMAIL }}
+      KAWA_SENHA: ${{ secrets.KAWA_SENHA }}
+      KAWA_PIN: ${{ secrets.KAWA_PIN }}
+      GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
+      DEFEND_START_MIN: "60"
+      DEFEND_STOP_MIN: "120"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Check gaps and control farm
+        run: node defender.mjs

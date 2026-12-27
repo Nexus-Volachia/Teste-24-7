@@ -17,6 +17,7 @@ jobs:
     env: &kawa_env
       RUN_SECONDS: "17280"
       MAX_SESSIONS: "4"
+      COMMENTS_DISABLED: "1"
       KAWA_STATE_DIR: "${{ github.workspace }}/state"
       KAWA_COOKIE: ${{ secrets.KAWA_COOKIE }}
       KAWA_EMAIL: ${{ secrets.KAWA_EMAIL }}
