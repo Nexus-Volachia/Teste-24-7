@@ -79,7 +79,9 @@ async function gh(method, p, body) {
   return { status: res.status, txt, j };
 }
 
-async function main() {
+const MONITOR_SECONDS = Number(process.env.MONITOR_SECONDS || 0);
+
+async function tick() {
   const cl = await ensureKawaSession();
   const g = gaps(cl);
   const ge = g.evento.gap;
@@ -112,6 +114,23 @@ async function main() {
   } else {
     log('IDLE; both gaps above start threshold');
   }
+}
+
+async function main() {
+  if (MONITOR_SECONDS <= 0) {
+    await tick();
+    return;
+  }
+  const deadline = Date.now() + MONITOR_SECONDS * 1000;
+  log('MONITOR START', JSON.stringify({ monitorSeconds: MONITOR_SECONDS, stop: STOP_GAP, start: START_GAP }));
+  while (true) {
+    try { await tick(); } catch (e) { log('TICK ERROR', String(e)); }
+    if (Date.now() >= deadline) break;
+    await sleep(Math.max(1000, Math.min(120000, deadline - Date.now())));
+  }
+  log('MONITOR WINDOW END; dispatching next monitor');
+  const dr = await gh('POST', `/repos/${REPO}/actions/workflows/kawa-defender.yml/dispatches`, { ref: 'main' });
+  log('SELF DISPATCH', dr.status, dr.txt.slice(0, 160));
 }
 
 main().catch(e => { console.error('DEFENDER ERROR', String(e)); process.exit(1); });

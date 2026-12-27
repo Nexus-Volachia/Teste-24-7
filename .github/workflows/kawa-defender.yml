@@ -1,8 +1,6 @@
 name: Kawa Defender
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -15,7 +13,7 @@ concurrency:
 jobs:
   defend:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 355
     env:
       KAWA_COOKIE: ${{ secrets.KAWA_COOKIE }}
       KAWA_EMAIL: ${{ secrets.KAWA_EMAIL }}
@@ -24,6 +22,7 @@ jobs:
       GH_DISPATCH_TOKEN: ${{ secrets.GH_DISPATCH_TOKEN }}
       DEFEND_START_MIN: "60"
       DEFEND_STOP_MIN: "120"
+      MONITOR_SECONDS: "19800"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
