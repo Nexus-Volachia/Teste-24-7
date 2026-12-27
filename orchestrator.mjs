@@ -195,11 +195,11 @@ async function loadQueue() {
       qs.push({ ...item, recount: prog > 0.001 });
     }
   }
-  // Reprocess the ENTIRE catalog once. Old 100% episodes (the ~320 that never
-  // credited maratonista/completista/XP) go first, shortest first; then remaining
-  // partial/fresh episodes. State/reprocess_done.json prevents repeats across slots.
+  // New/fresh and early-partial episodes first to collect XP/completions from
+  // newly added works; near-complete artifacts next; old 100% retry attempts last.
   qs.sort((a, b) => {
-    const ca = a.prog >= 0.999 ? 0 : 1, cb = b.prog >= 0.999 ? 0 : 1;
+    const rank = x => x.prog < 0.7 ? 0 : (x.prog < 0.999 ? 1 : 2);
+    const ca = rank(a), cb = rank(b);
     if (ca !== cb) return ca - cb;
     return a.dur - b.dur;
   });
