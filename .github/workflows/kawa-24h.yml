@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env: &kawa_env
-      RUN_SECONDS: "17280"
+      RUN_SECONDS: "20400"
       MAX_SESSIONS: "4"
       COMMENTS_DISABLED: "1"
       KAWA_STATE_DIR: "${{ github.workspace }}/state"

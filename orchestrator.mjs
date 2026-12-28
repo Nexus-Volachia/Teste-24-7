@@ -5,7 +5,10 @@ const dir = process.env.KAWA_STATE_DIR || path.join(process.env.TEMP || '/tmp', 
 fs.mkdirSync(dir, { recursive: true });
 const raw = (process.env.KAWA_COOKIE || (fs.existsSync(path.join(dir, 'cookie.txt')) ? fs.readFileSync(path.join(dir, 'cookie.txt'), 'utf8') : '')).trim();
 if (!raw) { console.error('KAWA_COOKIE missing'); process.exit(1); }
-const headersBase = { Cookie: raw, Accept: 'application/json' };
+// Browser-shaped headers: default undici UA ("node") without Origin/Referer is trivially fingerprintable.
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const BROWSER_HEADERS = { Accept: 'application/json, text/plain, */*', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8', Origin: base, Referer: base + '/', 'User-Agent': UA };
+const headersBase = { ...BROWSER_HEADERS, Cookie: raw };
 const STATUS_FILE = path.join(dir, 'orchestrator_status.json');
 const LOG_FILE = path.join(dir, 'orchestrator.log');
 const REPROCESS_DONE_FILE = path.join(dir, 'reprocess_done.json');
@@ -96,6 +99,12 @@ async function postEpComment(sess, whenLabel) {
 }
 const RUN_SECONDS = Number(process.env.RUN_SECONDS || 8 * 3600);
 const MAX_SESSIONS = Number(process.env.MAX_SESSIONS || 4);
+// Per-session playback rate (cap 2.0: server validates progress against wall clock at 2x)
+const RATE_MIN = Math.min(2, Number(process.env.RATE_MIN || 1.8));
+const RATE_MAX = Math.min(2, Math.max(RATE_MIN, Number(process.env.RATE_MAX || 2.0)));
+const randRate = () => (RATE_MIN + Math.random() * (RATE_MAX - RATE_MIN)).toFixed(3) * 1;
+// Signal cadence jittered inside 27.5-29.5 s (was a fixed 29.5 s).
+const randGap = () => 27500 + Math.floor(Math.random() * 2000);
 const PROFILE_PIN = (process.env.KAWA_PIN || '').trim();
 const COMMENTS_DISABLED = process.env.COMMENTS_DISABLED === '1';
 const START = Date.now();
@@ -156,13 +165,16 @@ let pending = [];
 let filler = [];
 let fillerIdx = 0;
 let completed = [];
+let opening = null;
+let openCooldownUntil = 0;
 const status = { opened: 0, completions: 0, errors: 0, lastStats: null };
 async function loginFallback() {
   const email = process.env.KAWA_EMAIL, senha = process.env.KAWA_SENHA;
   if (!email || !senha) return false;
   try {
-    const r = await fetch(base + '/api/contas/entrar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, senha }) });
+    const r = await fetch(base + '/api/contas/entrar', { method: 'POST', headers: { 'Content-Type': 'application/json', ...BROWSER_HEADERS }, body: JSON.stringify({ email, senha }) });
     const sc = r.headers.getSetCookie?.() ?? [];
+    if (r.status === 423) log('login 423 (conta/perfil protegido por PIN?)');
     const cookies = sc.map(c => c.split(';')[0]).filter(Boolean);
     if (r.ok && cookies.length) { headersBase.Cookie = cookies.join('; '); log('re-login ok; cookies', cookies.length); return true; }
   } catch (e) { log('login fallback err', String(e)); }
@@ -171,6 +183,7 @@ async function loginFallback() {
 async function ensureMainProfile() {
   let eu = await call('GET', '/api/contas/eu');
   if (eu.status === 401) { if (await loginFallback()) eu = await call('GET', '/api/contas/eu'); }
+  if (eu.status === 401) { log('FATAL auth: 401 after login fallback (cookie/senha invalidos)'); process.exit(1); }
   const main = (eu.j?.perfis ?? []).find(p => p.id === ME);
   const locked = !!main?.trancado;
   if (eu.j?.perfilAtual !== ME || locked) {
@@ -209,30 +222,35 @@ async function loadQueue() {
   const totalWall = Math.round(qs.reduce((s, e) => s + e.dur / 2, 0) / MAX_SESSIONS);
   log(`queue loaded: ALL remaining=${pending.length} skippedDone=${skipped} maxSessions=${MAX_SESSIONS} totalWall=${totalWall}s (~${(totalWall / 3600).toFixed(1)}h) first=${pending[0]?.obra}#${pending[0]?.numero} dur=${pending[0]?.dur} prog=${pending[0]?.prog}`);
 }
-async function openWithRetry(ep) {
-  for (let attempt = 0; attempt < 12; attempt++) {
-    try {
-      const r = await call('POST', '/api/reproducao', { episodioId: ep.id, forcar: false });
-      if (r.status === 201 && r.j?.sessao) return r.j;
-      if (r.status === 429) { log('open 429; sleep 61s'); await sleep(61000); continue; }
-      if (r.status === 409) {
-        const f = await call('POST', '/api/reproducao', { episodioId: ep.id, forcar: true });
-        if (f.status === 201 && f.j?.sessao) return f.j;
-        if (f.status === 429) { log('open forcar 429; sleep 61s'); await sleep(61000); continue; }
-        log('open forcar fail', f.status, f.txt.slice(0, 100)); await sleep(4000); continue;
-      }
-      log('open fail', r.status, r.txt.slice(0, 120)); await sleep(4000);
-    } catch (e) { log('open net err', String(e)); await sleep(3000); }
-  }
-  return null;
+// One open attempt per call: never sleeps, so a 429 cannot stall the signal loop.
+// Backoff lives in openCooldownUntil, checked by the main loop.
+async function openOnce(ep) {
+  try {
+    const r = await call('POST', '/api/reproducao', { episodioId: ep.id, forcar: false });
+    if (r.status === 201 && r.j?.sessao) return { j: r.j };
+    if (r.status === 409) {
+      const f = await call('POST', '/api/reproducao', { episodioId: ep.id, forcar: true });
+      if (f.status === 201 && f.j?.sessao) return { j: f.j };
+      if (f.status === 429) return { retryAfter: 61000, why: 'forcar 429' };
+      return { retryAfter: 15000, why: `forcar ${f.status} ${f.txt.slice(0, 80)}` };
+    }
+    if (r.status === 429) return { retryAfter: 61000, why: 'open 429' };
+    return { retryAfter: 15000, why: `open ${r.status} ${r.txt.slice(0, 80)}` };
+  } catch (e) { return { retryAfter: 8000, why: `open net ${String(e)}` }; }
 }
 async function startNextSession() {
   let ep, isCompletion;
   if (pending.length) { ep = pending.shift(); isCompletion = true; }
   else if (filler.length) { ep = filler[fillerIdx++ % filler.length]; isCompletion = false; }
   else return false;
-  let j = await openWithRetry(ep);
-  if (!j) { if (isCompletion) pending.unshift(ep); return false; }
+  const o = await openOnce(ep);
+  if (!o.j) {
+    openCooldownUntil = Date.now() + o.retryAfter;
+    log(`open fail ${ep.obra}#${ep.numero} ${o.why} cooldown=${Math.round(o.retryAfter / 1000)}s`);
+    if (isCompletion) pending.unshift(ep);
+    return false;
+  }
+  let j = o.j;
   let ini = isCompletion ? Math.max(0, Number(j.inicioSeg) || 0) : 0;
   if (isCompletion && (ini > 0 || ep.recount)) {
     // Reset a partial/recount episode to 0, close the reset session, then reopen clean at inicioSeg=0.
@@ -240,31 +258,35 @@ async function startNextSession() {
     const rz = await call('POST', `/api/reproducao/${j.sessao}/sinal`, { segundos: 0, concluido: false });
     await call('POST', `/api/reproducao/${j.sessao}/encerrar`, {});
     if (rz.status === 200) {
-      const j2 = await openWithRetry(ep);
-      if (!j2) { if (isCompletion) pending.unshift(ep); return false; }
-      j = j2; ini = Math.max(0, Number(j2.inicioSeg) || 0);
-      log(`RESET ${ep.obra}#${ep.numero}${ep.recount ? ' (recount)' : ''} -> progress 0, reopened ini=${ini}`);
+      const o2 = await openOnce(ep);
+      if (!o2.j) {
+        openCooldownUntil = Date.now() + o2.retryAfter;
+        if (isCompletion) pending.unshift(ep);
+        return false;
+      }
+      j = o2.j; ini = Math.max(0, Number(j.inicioSeg) || 0);
+      log(`RESET ${ep.obra}#${ep.numero}${ep.recount ? ' (recount)' : ''} -> progress 0, reopened ini=${ini}${ini > 0 ? ' (RESET NO-OP)' : ''}`);
     } else {
       log(`RESET FAIL ${ep.obra}#${ep.numero} -> ${rz.status} ${rz.txt.slice(0, 80)}`);
       if (isCompletion) pending.unshift(ep);
       return false;
     }
   }
-  const sess = { sess: j.sessao, ep, isCompletion, ini, openedAt: Date.now(), lastSignalAt: Date.now(), lastSeg: ini, finishing: false };
+  const sess = { sess: j.sessao, ep, isCompletion, ini, openedAt: Date.now(), lastSignalAt: Date.now(), lastSeg: ini, finishing: false, rate: randRate(), gapMs: randGap() };
   active.push(sess);
   status.opened++;
-  log(`OPEN ${isCompletion ? 'work' : 'filler'} ${ep.obra}#${ep.numero} ${ep.id.slice(0, 8)} dur=${ep.dur} ini=${ini} session=${j.sessao.slice(0, 8)} slot=${active.length}/${MAX_SESSIONS}`);
+  log(`OPEN ${isCompletion ? 'work' : 'filler'} ${ep.obra}#${ep.numero} ${ep.id.slice(0, 8)} dur=${ep.dur} ini=${ini} rate=${sess.rate} session=${j.sessao.slice(0, 8)} slot=${active.length}/${MAX_SESSIONS}`);
   return true;
 }
 async function handleDue(sess) {
   const now = Date.now();
   if (sess.finishing) return;
-  if (now - sess.lastSignalAt < 29500) return;
+  if (now - sess.lastSignalAt < sess.gapMs) return;
   const elapsed = (now - sess.openedAt) / 1000;
   const dur = sess.ep.dur;
   if (sess.isCompletion) {
     const needed = Math.max(0, dur - sess.ini);
-    const readyFinal = elapsed * 2 >= needed + 0.5;
+    const readyFinal = elapsed * sess.rate >= needed + 0.5;
     if (readyFinal) {
       sess.finishing = true;
       await postEpComment(sess, 'pre-final');
@@ -288,7 +310,7 @@ async function handleDue(sess) {
       log(`COMPLETE ${sess.ep.obra}#${sess.ep.numero} => completions=${status.completions} pending=${pending.length}`);
       return;
     }
-    const seg = Math.min(dur - 1, Math.floor(sess.ini + elapsed * 2));
+    const seg = Math.min(dur - 1, Math.floor(sess.ini + elapsed * sess.rate));
     const sg = await call('POST', `/api/reproducao/${sess.sess}/sinal`, { segundos: seg, concluido: false });
     if (sg.status === 200) { sess.lastSignalAt = now; sess.lastSeg = seg; }
     else {
@@ -298,17 +320,18 @@ async function handleDue(sess) {
     }
   } else {
     // filler rewatch: run full effective duration
-    if (elapsed >= dur / 2 + 0.5) {
+    if (elapsed * sess.rate >= dur + 0.5) {
       sess.finishing = true;
       await postEpComment(sess, 'filler-end');
-      const sg = await call('POST', `/api/reproducao/${sess.sess}/sinal`, { segundos: dur, concluido: false });
+      // dur-1 (not dur): reaching the end with concluido:false must not re-trigger completion.
+      const sg = await call('POST', `/api/reproducao/${sess.sess}/sinal`, { segundos: Math.max(1, dur - 1), concluido: false });
       log(`FILLER ${sess.ep.obra}#${sess.ep.numero} done wall=${Math.round(elapsed)}s -> ${sg.status}`);
       await call('POST', `/api/reproducao/${sess.sess}/encerrar`, {});
       active = active.filter(x => x !== sess);
       log(`FILLER next; completed=${status.completions}`);
       return;
     }
-    const seg = Math.min(dur - 1, Math.floor(elapsed * 2));
+    const seg = Math.min(dur - 1, Math.floor(elapsed * sess.rate));
     const sg = await call('POST', `/api/reproducao/${sess.sess}/sinal`, { segundos: seg, concluido: false });
     if (sg.status === 200) { sess.lastSignalAt = now; sess.lastSeg = seg; }
     else {
@@ -326,15 +349,16 @@ async function main() {
   await loadQueue();
   let lastSnapshot = 0;
   while (Date.now() < END_AT) {
-    while (active.length < MAX_SESSIONS) {
-      const ok = await startNextSession();
-      if (!ok) break;
+    // One open in flight at a time; never blocks the signal loop. Cooldown + 1.5-5.5 s stagger.
+    if (!opening && active.length < MAX_SESSIONS && Date.now() >= openCooldownUntil && (pending.length || filler.length)) {
+      opening = startNextSession()
+        .then(ok => { if (ok) openCooldownUntil = Date.now() + 1500 + Math.floor(Math.random() * 4000); })
+        .catch(e => { log('open err', String(e)); openCooldownUntil = Date.now() + 8000; })
+        .finally(() => { opening = null; });
     }
-    if (!active.length && !pending.length) { log('nothing active and no pending; sleeping'); await sleep(30000); continue; }
-    const now = Date.now();
-    for (const s of [...active]) {
-      try { await handleDue(s); } catch (e) { log('handleDue err', String(e)); }
-    }
+    if (!active.length && !pending.length && !opening) { log('nothing active and no pending; sleeping'); await sleep(30000); continue; }
+    // Parallel heartbeats: one slow request must not delay the other sessions' sinal.
+    await Promise.allSettled([...active].map(s => handleDue(s).catch(e => log('handleDue err', String(e)))));
     if (Date.now() - lastSnapshot >= 60000 || Date.now() - lastStatusLog >= 60000) {
       lastSnapshot = Date.now(); lastStatusLog = Date.now();
       const st = await getStats();
@@ -357,5 +381,14 @@ async function main() {
   writeStatus({ finished: true, active: [], pendingCount: pending.length, completed, stats: status, lastStats: st });
   log('ORCHESTRATOR end', JSON.stringify(st.retro), JSON.stringify(st.jornada), 'completed=' + status.completions);
   fs.writeFileSync(path.join(dir, 'orchestrator_final.json'), JSON.stringify({ finishedAt: new Date().toISOString(), elapsedSec: Math.round((Date.now() - START) / 1000), completed, status, stats: st }, null, 1));
+}
+// Start sessions are closed on cancel (SIGTERM/SIGINT) so they do not orphan on the server.
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    log('SIGNAL', sig, 'closing', active.length, 'active sessions');
+    const hard = setTimeout(() => process.exit(0), 5000);
+    Promise.allSettled(active.map(s => call('POST', `/api/reproducao/${s.sess}/encerrar`, {}, 3000)))
+      .finally(() => { clearTimeout(hard); process.exit(0); });
+  });
 }
 main().catch(async e => { log('FATAL', String(e), e?.stack ?? ''); writeStatus({ fatal: String(e) }); try { for (const s of active) await call('POST', `/api/reproducao/${s.sess}/encerrar`, {}); } catch {} process.exit(1); });
