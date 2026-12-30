@@ -269,12 +269,7 @@ async function openOnce(ep) {
   try {
     const r = await call('POST', '/api/reproducao', { episodioId: ep.id, forcar: false });
     if (r.status === 201 && r.j?.sessao) return { j: r.j };
-    if (r.status === 409) {
-      const f = await call('POST', '/api/reproducao', { episodioId: ep.id, forcar: true });
-      if (f.status === 201 && f.j?.sessao) return { j: f.j };
-      if (f.status === 429) return { retryAfter: 61000, why: 'forcar 429' };
-      return { retryAfter: 15000, why: `forcar ${f.status} ${f.txt.slice(0, 80)}` };
-    }
+    if (r.status === 409) return { retryAfter: 15000, why: '409 limite_telas (waiting, no force)' };
     if (r.status === 429) return { retryAfter: 61000, why: 'open 429' };
     return { retryAfter: 15000, why: `open ${r.status} ${r.txt.slice(0, 80)}` };
   } catch (e) { return { retryAfter: 8000, why: `open net ${String(e)}` }; }
