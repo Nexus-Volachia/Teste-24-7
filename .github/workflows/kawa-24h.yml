@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   slot1:
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: &kawa_env
       RUN_SECONDS: "20400"
@@ -48,7 +48,7 @@ jobs:
   slot2:
     needs: slot1
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -75,7 +75,7 @@ jobs:
   slot3:
     needs: slot2
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -102,7 +102,7 @@ jobs:
   slot4:
     needs: slot3
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -129,7 +129,7 @@ jobs:
   slot5:
     needs: slot4
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -156,7 +156,7 @@ jobs:
   slot6:
     needs: slot5
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -183,7 +183,7 @@ jobs:
   slot7:
     needs: slot6
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -210,7 +210,7 @@ jobs:
   slot8:
     needs: slot7
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -237,7 +237,7 @@ jobs:
   slot9:
     needs: slot8
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -264,7 +264,7 @@ jobs:
   slot10:
     needs: slot9
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -291,7 +291,7 @@ jobs:
   slot11:
     needs: slot10
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     timeout-minutes: 350
     env: *kawa_env
     steps:
@@ -318,7 +318,7 @@ jobs:
   renew:
     needs: slot11
     if: ${{ always() }}
-    runs-on: [self-hosted, Windows]
+    runs-on: ubuntu-latest
     steps:
       - name: Dispatch next Kawa 24h run (self-renew)
         shell: bash
