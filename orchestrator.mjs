@@ -34,9 +34,12 @@ function loadReprocessDone() {
   } catch { reprocessDone = new Set(); }
   return reprocessDone;
 }
+function saveReprocessDone() {
+  try { fs.writeFileSync(REPROCESS_DONE_FILE, JSON.stringify([...reprocessDone], null, 1)); } catch {}
+}
 function markReprocessDone(id) {
   reprocessDone.add(id);
-  try { fs.writeFileSync(REPROCESS_DONE_FILE, JSON.stringify([...reprocessDone], null, 1)); } catch {}
+  saveReprocessDone();
 }
 function loadCommented() {
   try {
@@ -229,15 +232,22 @@ async function ensureMainProfile() {
 async function loadQueue() {
   const cat = await call('GET', '/api/catalogo');
   const done = loadReprocessDone();
-  const qs = []; const fs2 = []; let skipped = 0;
+  const qs = []; const fs2 = []; let skipped = 0; let catalogCount = 0;
   for (const o of cat.j?.obras ?? []) {
     for (const a of o.arcos ?? []) for (const e of a.episodios ?? []) {
+      catalogCount++;
       const prog = Math.max(0, Math.min(1, Number(e.progresso) || 0));
       const item = { id: e.id, dur: e.duracaoSeg, prog, obra: o.slug, numero: e.numero ?? 0, titulo: e.titulo ?? '' };
       if (prog >= 0.999) fs2.push(item);
       if (done.has(item.id)) { skipped++; continue; }
       qs.push({ ...item, recount: prog > 0.001 });
     }
+  }
+  if (!qs.length && catalogCount > 0) {
+    log(`queue exhausted (${catalogCount} episodes all in reprocess_done); resetting for new cycle`);
+    reprocessDone = new Set();
+    saveReprocessDone();
+    return loadQueue();
   }
   // New/fresh and early-partial episodes first to collect XP/completions from
   // newly added works; near-complete artifacts next; old 100% retry attempts last.
