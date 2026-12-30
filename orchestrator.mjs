@@ -119,7 +119,7 @@ const RATE_MIN = Math.min(2, Number(process.env.RATE_MIN || 1.8));
 const RATE_MAX = Math.min(2, Math.max(RATE_MIN, Number(process.env.RATE_MAX || 2.0)));
 const randRate = () => (RATE_MIN + Math.random() * (RATE_MAX - RATE_MIN)).toFixed(3) * 1;
 // Signal cadence jittered inside 27.5-29.5 s (was a fixed 29.5 s).
-const randGap = () => 27500 + Math.floor(Math.random() * 2000);
+const randGap = () => 15000 + Math.floor(Math.random() * 5000);
 const PROFILE_PIN = (process.env.KAWA_PIN || '').trim();
 const COMMENTS_DISABLED = process.env.COMMENTS_DISABLED === '1';
 const START = Date.now();
