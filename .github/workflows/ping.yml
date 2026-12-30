@@ -1,8 +1,0 @@
-name: Ping
-on:
-  workflow_dispatch:
-jobs:
-  ping22:
-    runs-on: ubuntu-22.04
-    steps:
-      - run: echo pong22
