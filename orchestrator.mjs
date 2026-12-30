@@ -122,6 +122,17 @@ const log = (...a) => {
   console.log(line);
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Persist cookies returned by the server (kf_perfil is a signed profile selector; the
+// PIN-era player endpoints only record progress when it is present in the jar).
+function mergeSetCookies(res) {
+  try {
+    const sc = res.headers.getSetCookie?.() ?? [];
+    if (!sc.length) return;
+    const jar = new Map((headersBase.Cookie || '').split(/;\s*/).filter(Boolean).map(c => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)]; }));
+    for (const c of sc) { const kv = c.split(';')[0]; const i = kv.indexOf('='); if (i > 0) jar.set(kv.slice(0, i), kv.slice(i + 1)); }
+    headersBase.Cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  } catch {}
+}
 async function call(method, p, body, timeoutMs = 25000) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -129,6 +140,7 @@ async function call(method, p, body, timeoutMs = 25000) {
       const init = { method, headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) };
       if (body !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
       const res = await fetch(base + p, init);
+      mergeSetCookies(res);
       const txt = await res.text();
       let j = null; try { j = JSON.parse(txt); } catch {}
       return { status: res.status, txt, j };
@@ -192,6 +204,13 @@ async function ensureMainProfile() {
     const sw = await call('POST', '/api/contas/perfil', body);
     log(`profile select/unlock -> ${sw.status}${body.pin ? ' with PIN' : ''}${sw.status === 423 ? ' ' + sw.txt.slice(0, 80) : ''}`);
     if (sw.status === 200) eu = await call('GET', '/api/contas/eu');
+  }
+  // Always make sure the signed kf_perfil cookie exists; without it sinal returns 200 but
+  // records nothing (profile-scoped writes are keyed by this cookie).
+  if (!/(?:^|;\s*)kf_perfil=/.test(headersBase.Cookie || '')) {
+    const sw2 = await call('POST', '/api/contas/perfil', { id: ME });
+    const has = /(?:^|;\s*)kf_perfil=/.test(headersBase.Cookie || '');
+    log(`profile cookie select -> ${sw2.status}${has ? ' (kf_perfil ok)' : ' (kf_perfil MISSING)'}`);
   }
   log('account profile:', eu.j?.perfilAtual?.slice(0, 8), 'plano', eu.j?.assinatura?.plano?.id, 'telas', eu.j?.assinatura?.plano?.telas);
 }
