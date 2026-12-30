@@ -4,7 +4,19 @@ const base = 'https://kawaflix.com.br';
 const dir = process.env.KAWA_STATE_DIR || path.join(process.env.TEMP || '/tmp', 'kawa', 'auth');
 fs.mkdirSync(dir, { recursive: true });
 const raw = (process.env.KAWA_COOKIE || (fs.existsSync(path.join(dir, 'cookie.txt')) ? fs.readFileSync(path.join(dir, 'cookie.txt'), 'utf8') : '')).trim();
-if (!raw) { console.error('KAWA_COOKIE missing'); process.exit(1); }
+if (!raw && !(process.env.KAWA_EMAIL && process.env.KAWA_SENHA)) { console.error('KAWA_COOKIE missing'); process.exit(1); }
+async function bootstrapLogin() {
+  const email = process.env.KAWA_EMAIL, senha = process.env.KAWA_SENHA;
+  if (!email || !senha) return false;
+  try {
+    const r = await fetch(base + '/api/contas/entrar', { method: 'POST', headers: { 'Content-Type': 'application/json', ...BROWSER_HEADERS }, body: JSON.stringify({ email, senha }) });
+    const sc = r.headers.getSetCookie?.() ?? [];
+    const cookies = sc.map(c => c.split(';')[0]).filter(Boolean);
+    if (r.ok && cookies.length) { headersBase.Cookie = cookies.join('; '); log('startup login ok; cookies', cookies.length); return true; }
+    log('startup login failed', r.status, (await r.text().catch(() => '')).slice(0, 100));
+  } catch (e) { log('startup login err', String(e)); }
+  return false;
+}
 // Browser-shaped headers: default undici UA ("node") without Origin/Referer is trivially fingerprintable.
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const BROWSER_HEADERS = { Accept: 'application/json, text/plain, */*', 'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8', Origin: base, Referer: base + '/', 'User-Agent': UA };
@@ -364,6 +376,7 @@ let lastStatusLog = 0;
 async function main() {
   loadCommented();
   log(`ORCHESTRATOR start run=${RUN_SECONDS}s commentedEps=${commentedEps.size}`);
+  if (!headersBase.Cookie) await bootstrapLogin();
   await ensureMainProfile();
   await loadQueue();
   let lastSnapshot = 0;
